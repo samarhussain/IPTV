@@ -14,11 +14,16 @@ function buildBase(rawUrl) {
   return u;
 }
 
+const UPSTREAM_USER_AGENT = 'VLC/3.0.18 LibVLC/3.0.18';
+
 async function fetchJson(targetUrl) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 15000);
   try {
-    const res = await fetch(targetUrl, { signal: controller.signal });
+    const res = await fetch(targetUrl, {
+      signal: controller.signal,
+      headers: { 'User-Agent': UPSTREAM_USER_AGENT },
+    });
     const text = await res.text();
     if (!res.ok) {
       throw new Error(`Upstream responded ${res.status}`);
@@ -120,7 +125,10 @@ app.get('/api/stream', async (req, res) => {
     const base = buildBase(url);
     const target = `${base}/movie/${encodeURIComponent(username)}/${encodeURIComponent(password)}/${encodeURIComponent(stream_id)}.${encodeURIComponent(ext)}`;
     const upstream = await fetch(target, {
-      headers: req.headers.range ? { Range: req.headers.range } : {},
+      headers: {
+        'User-Agent': UPSTREAM_USER_AGENT,
+        ...(req.headers.range ? { Range: req.headers.range } : {}),
+      },
     });
     res.status(upstream.status);
     upstream.headers.forEach((value, key) => {
