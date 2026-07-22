@@ -213,15 +213,17 @@
 
     gridEl.innerHTML = items.map((item) => buildCard(item)).join('');
 
-    if (state.type === 'vod') {
-      gridEl.querySelectorAll('.result-card').forEach((card) => {
-        card.addEventListener('click', () => {
-          const streamId = card.dataset.streamId;
-          const movie = items.find((i) => String(i.stream_id) === streamId);
-          if (movie) openMovieModal(movie);
-        });
+    gridEl.querySelectorAll('.result-card').forEach((card) => {
+      card.addEventListener('click', () => {
+        const idKey = state.type === 'series' ? 'series_id' : 'stream_id';
+        const itemId = card.dataset.itemId;
+        const item = items.find((i) => String(i[idKey]) === itemId);
+        if (!item) return;
+        if (state.type === 'vod') openMovieModal(item);
+        else if (state.type === 'series') openSeriesModal(item);
+        else if (state.type === 'live') openLiveModal(item);
       });
-    }
+    });
   }
 
   function buildCard(item) {
@@ -248,11 +250,11 @@
       ? `<img src="${escapeAttr(thumb)}" alt="" loading="lazy" onload="this.classList.add('loaded')" onerror="this.parentElement.innerHTML='<span class=\\'placeholder\\'>🎬</span>'" />`
       : `<span class="placeholder">🎬</span>`;
 
-    const streamIdAttr = type === 'vod' ? ` data-stream-id="${escapeAttr(item.stream_id)}"` : '';
+    const itemId = type === 'series' ? item.series_id : item.stream_id;
     const searchAttr = escapeAttr(name.toLowerCase());
 
     return `
-      <div class="result-card"${streamIdAttr} data-search="${searchAttr}">
+      <div class="result-card" data-item-id="${escapeAttr(itemId)}" data-search="${searchAttr}">
         <div class="result-thumb">${thumbHtml}</div>
         <div class="result-info">
           <p class="result-name" title="${escapeAttr(name)}">${escapeHtml(name)}</p>
@@ -284,10 +286,31 @@
     return '★'.repeat(Math.min(r, 5)) + '☆'.repeat(Math.max(0, 5 - r));
   }
 
-  async function openMovieModal(movie) {
+  const DETAIL_FIELD_IDS = [
+    'modal-detail-director',
+    'modal-detail-release',
+    'modal-detail-duration',
+    'modal-detail-genre',
+    'modal-detail-cast',
+    'modal-detail-plot',
+  ];
+
+  function resetModal() {
     const modal = el('movie-modal');
     modal.classList.remove('hidden');
     el('modal-error').textContent = '';
+    el('modal-stars').textContent = '';
+    el('modal-plot').textContent = '';
+    el('modal-episodes').classList.add('hidden');
+    el('modal-episodes').innerHTML = '';
+    el('modal-play-btn').classList.remove('hidden');
+    DETAIL_FIELD_IDS.forEach((id) => el(id).classList.remove('hidden'));
+    stopPlayback();
+    state.currentStream = null;
+  }
+
+  async function openMovieModal(movie) {
+    resetModal();
     el('modal-name').textContent = movie.name || 'Untitled';
     el('modal-thumb-img').src = movie.stream_icon || '';
     el('modal-director').textContent = 'N/A';
@@ -295,8 +318,6 @@
     el('modal-duration').textContent = 'N/A';
     el('modal-genre').textContent = 'N/A';
     el('modal-cast').textContent = 'N/A';
-    el('modal-stars').textContent = '';
-    stopPlayback();
 
     try {
       const params = new URLSearchParams({ ...state.creds, vod_id: movie.stream_id });
@@ -317,17 +338,109 @@
         el('modal-thumb-img').src = info.movie_image || info.cover_big;
       }
 
-      state.currentMovieStream = {
+      state.currentStream = {
+        type: 'vod',
         streamId: movieData.stream_id || movie.stream_id,
         ext: movieData.container_extension || movie.container_extension || 'mp4',
       };
     } catch (err) {
       el('modal-error').textContent = err.message;
-      state.currentMovieStream = {
+      state.currentStream = {
+        type: 'vod',
         streamId: movie.stream_id,
         ext: movie.container_extension || 'mp4',
       };
     }
+  }
+
+  function openLiveModal(channel) {
+    resetModal();
+    el('modal-name').textContent = channel.name || 'Untitled';
+    el('modal-thumb-img').src = channel.stream_icon || '';
+    el('modal-stars').textContent = '';
+    DETAIL_FIELD_IDS.forEach((id) => el(id).classList.add('hidden'));
+
+    state.currentStream = {
+      type: 'live',
+      streamId: channel.stream_id,
+      ext: 'm3u8',
+    };
+  }
+
+  async function openSeriesModal(series) {
+    resetModal();
+    el('modal-name').textContent = series.name || 'Untitled';
+    el('modal-thumb-img').src = series.cover || '';
+    el('modal-director').textContent = 'N/A';
+    el('modal-release').textContent = 'N/A';
+    el('modal-duration').textContent = 'N/A';
+    el('modal-genre').textContent = 'N/A';
+    el('modal-cast').textContent = 'N/A';
+    el('modal-play-btn').classList.add('hidden');
+    el('modal-detail-duration').classList.add('hidden');
+    const episodesEl = el('modal-episodes');
+    episodesEl.classList.remove('hidden');
+    episodesEl.innerHTML = 'Loading episodes...';
+
+    try {
+      const params = new URLSearchParams({ ...state.creds, series_id: series.series_id });
+      const res = await fetch(`/api/series-info?${params}`);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to load series details');
+
+      const info = data.info || {};
+      el('modal-director').textContent = info.director || 'N/A';
+      el('modal-release').textContent = info.releasedate || info.release_date || 'N/A';
+      el('modal-genre').textContent = info.genre || 'N/A';
+      el('modal-cast').textContent = info.cast || info.actors || 'N/A';
+      el('modal-stars').textContent = renderStars(info.rating);
+      el('modal-plot').textContent = info.plot || '';
+      if (info.cover || info.cover_big) {
+        el('modal-thumb-img').src = info.cover_big || info.cover;
+      }
+
+      renderEpisodeList(data.episodes || {});
+    } catch (err) {
+      el('modal-error').textContent = err.message;
+      episodesEl.innerHTML = '';
+    }
+  }
+
+  function renderEpisodeList(episodesBySeason) {
+    const episodesEl = el('modal-episodes');
+    const seasonNums = Object.keys(episodesBySeason).sort((a, b) => Number(a) - Number(b));
+
+    if (!seasonNums.length) {
+      episodesEl.innerHTML = '<p class="error-text">No episodes found.</p>';
+      return;
+    }
+
+    episodesEl.innerHTML = seasonNums
+      .map((seasonNum) => {
+        const episodes = episodesBySeason[seasonNum] || [];
+        const items = episodes
+          .map((ep) => {
+            const label = `${ep.episode_num ? `E${ep.episode_num}` : ''} ${ep.title || 'Episode'}`.trim();
+            const ext = (ep.container_extension || 'mp4');
+            return `<li class="episode-item" data-stream-id="${escapeAttr(ep.id)}" data-ext="${escapeAttr(ext)}">${escapeHtml(label)}</li>`;
+          })
+          .join('');
+        return `<div class="season-block"><h4>Season ${escapeHtml(seasonNum)}</h4><ul>${items}</ul></div>`;
+      })
+      .join('');
+
+    episodesEl.querySelectorAll('.episode-item').forEach((li) => {
+      li.addEventListener('click', () => {
+        episodesEl.querySelectorAll('.episode-item').forEach((n) => n.classList.remove('active'));
+        li.classList.add('active');
+        state.currentStream = {
+          type: 'series',
+          streamId: li.dataset.streamId,
+          ext: li.dataset.ext,
+        };
+        playCurrentStream();
+      });
+    });
   }
 
   function stopPlayback() {
@@ -348,15 +461,22 @@
     if (e.target.id === 'movie-modal') closeMovieModal();
   });
 
-  el('modal-play-btn').addEventListener('click', () => {
-    const info = state.currentMovieStream;
+  function playCurrentStream() {
+    const info = state.currentStream;
     if (!info) return;
-    const params = new URLSearchParams({ ...state.creds, stream_id: info.streamId, ext: info.ext });
+    const params = new URLSearchParams({
+      ...state.creds,
+      type: info.type,
+      stream_id: info.streamId,
+      ext: info.ext,
+    });
     const player = el('modal-player');
     player.src = `/api/stream?${params}`;
     el('modal-player-wrap').classList.remove('hidden');
     player.play().catch(() => {});
-  });
+  }
+
+  el('modal-play-btn').addEventListener('click', playCurrentStream);
 
   function escapeHtml(str) {
     return String(str).replace(/[&<>"']/g, (c) => ({

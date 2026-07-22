@@ -116,14 +116,33 @@ app.get('/api/vod-info', async (req, res) => {
   }
 });
 
-app.get('/api/stream', async (req, res) => {
+app.get('/api/series-info', async (req, res) => {
   try {
-    const { url, username, password, stream_id, ext } = req.query;
-    if (!url || !username || !password || !stream_id || !ext) {
+    const { url, username, password, series_id } = req.query;
+    if (!url || !username || !password || !series_id) {
       return res.status(400).json({ error: 'Missing or invalid parameters' });
     }
     const base = buildBase(url);
-    const target = `${base}/movie/${encodeURIComponent(username)}/${encodeURIComponent(password)}/${encodeURIComponent(stream_id)}.${encodeURIComponent(ext)}`;
+    const target = `${base}/player_api.php?username=${encodeURIComponent(username)}&password=${encodeURIComponent(password)}&action=get_series_info&series_id=${encodeURIComponent(series_id)}`;
+    const data = await fetchJson(target);
+    return res.json(data || {});
+  } catch (err) {
+    return res.status(502).json({ error: err.message || 'Failed to fetch series details' });
+  }
+});
+
+const STREAM_PATHS = { live: 'live', vod: 'movie', series: 'series' };
+
+app.get('/api/stream', async (req, res) => {
+  try {
+    const { url, username, password, stream_id, ext, type } = req.query;
+    if (!url || !username || !password || !stream_id) {
+      return res.status(400).json({ error: 'Missing or invalid parameters' });
+    }
+    const streamPath = STREAM_PATHS[type] || 'movie';
+    const base = buildBase(url);
+    const suffix = ext ? `.${encodeURIComponent(ext)}` : '';
+    const target = `${base}/${streamPath}/${encodeURIComponent(username)}/${encodeURIComponent(password)}/${encodeURIComponent(stream_id)}${suffix}`;
     const upstream = await fetch(target, {
       headers: {
         'User-Agent': UPSTREAM_USER_AGENT,
