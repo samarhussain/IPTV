@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>IPTV Viewer</title>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <!-- LOGIN SCREEN -->
+  <section id="login-screen" class="screen">
+    <form id="login-form" class="login-card">
+      <h1>IPTV Viewer</h1>
+      <label>
+        Server URL
+        <input type="text" id="field-url" placeholder="http://example.com:8080" required />
+      </label>
+      <label>
+        Username
+        <input type="text" id="field-user" required />
+      </label>
+      <label>
+        Password
+        <input type="password" id="field-pass" required />
+      </label>
+      <label class="checkbox-row">
+        <input type="checkbox" id="field-save" />
+        Save Credentials
+      </label>
+      <button type="submit" id="login-btn">Connect</button>
+      <p id="login-error" class="error-text"></p>
+    </form>
+  </section>
+
+  <!-- TILE SCREEN -->
+  <section id="tile-screen" class="screen hidden">
+    <header class="top-bar">
+      <span id="account-label"></span>
+      <button id="logout-btn" class="link-btn">Log out</button>
+    </header>
+    <div class="tiles">
+      <button class="tile" data-type="live">
+        <span class="tile-icon">📺</span>
+        <span class="tile-title">Live TV</span>
+      </button>
+      <button class="tile" data-type="vod">
+        <span class="tile-icon">🎬</span>
+        <span class="tile-title">Movies</span>
+      </button>
+      <button class="tile" data-type="series">
+        <span class="tile-icon">🎞️</span>
+        <span class="tile-title">Series</span>
+      </button>
+    </div>
+  </section>
+
+  <!-- BROWSE SCREEN -->
+  <section id="browse-screen" class="screen hidden">
+    <header class="top-bar">
+      <button id="back-btn" class="link-btn">&larr; Back</button>
+      <span id="browse-title"></span>
+      <button id="logout-btn-2" class="link-btn">Log out</button>
+    </header>
+    <div class="browse-layout">
+      <aside class="category-pane">
+        <input type="text" id="category-search" placeholder="Search categories..." />
+        <ul id="category-list"></ul>
+      </aside>
+      <main class="results-pane">
+        <input type="text" id="results-search" placeholder="Search results..." />
+        <div id="results-status" class="results-status"></div>
+        <div id="results-grid" class="results-grid"></div>
+      </main>
+    </div>
+  </section>
+
+  <!-- MOVIE DETAIL MODAL -->
+  <div id="movie-modal" class="modal-overlay hidden">
+    <div class="modal-card">
+      <button id="modal-close-btn" class="modal-close">&times;</button>
+      <h2 id="modal-name" class="modal-name"></h2>
+      <div class="modal-body">
+        <div class="modal-left">
+          <div class="modal-thumb">
+            <img id="modal-thumb-img" src="" alt="" />
+          </div>
+          <div id="modal-stars" class="modal-stars"></div>
+        </div>
+        <div class="modal-right">
+          <p><span class="detail-label">Directed By:</span> <span id="modal-director"></span></p>
+          <p><span class="detail-label">Release Date:</span> <span id="modal-release"></span></p>
+          <p><span class="detail-label">Duration:</span> <span id="modal-duration"></span></p>
+          <p><span class="detail-label">Genre:</span> <span id="modal-genre"></span></p>
+          <p><span class="detail-label">Cast:</span> <span id="modal-cast"></span></p>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="modal-play-btn" class="play-btn">&#9658; Play</button>
+      </div>
+      <div id="modal-player-wrap" class="modal-player-wrap hidden">
+        <video id="modal-player" controls autoplay></video>
+      </div>
+      <p id="modal-error" class="error-text"></p>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
