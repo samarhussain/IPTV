@@ -8,9 +8,19 @@
 </head>
 <body>
 
+  <div class="ambient-bg" aria-hidden="true">
+    <span class="blob blob-1"></span>
+    <span class="blob blob-2"></span>
+    <span class="blob blob-3"></span>
+    <span class="grain"></span>
+  </div>
+
   <!-- LOGIN SCREEN -->
   <section id="login-screen" class="screen">
     <form id="login-form" class="login-card">
+      <div class="brand-mark">
+        <span class="brand-glyph">&#9655;</span>
+      </div>
       <h1>IPTV Viewer</h1>
       <label>
         Server URL
@@ -36,6 +46,7 @@
   <!-- TILE SCREEN -->
   <section id="tile-screen" class="screen hidden">
     <header class="top-bar">
+      <span class="brand-tag"><span class="brand-glyph brand-glyph-sm">&#9655;</span>IPTV Viewer</span>
       <span id="account-label"></span>
       <button id="logout-btn" class="link-btn">Log out</button>
     </header>
@@ -67,7 +78,7 @@
         <input type="text" id="category-search" placeholder="Search categories..." />
         <ul id="category-list"></ul>
       </aside>
-      <main class="results-pane">
+      <main id="results-pane" class="results-pane">
         <input type="text" id="results-search" placeholder="Search results..." />
         <div id="results-status" class="results-status"></div>
         <div id="results-grid" class="results-grid"></div>
@@ -88,17 +99,24 @@
           <div id="modal-stars" class="modal-stars"></div>
         </div>
         <div class="modal-right">
-          <p id="modal-detail-director"><span class="detail-label">Directed By:</span> <span id="modal-director"></span></p>
-          <p id="modal-detail-release"><span class="detail-label">Release Date:</span> <span id="modal-release"></span></p>
-          <p id="modal-detail-duration"><span class="detail-label">Duration:</span> <span id="modal-duration"></span></p>
-          <p id="modal-detail-genre"><span class="detail-label">Genre:</span> <span id="modal-genre"></span></p>
-          <p id="modal-detail-cast"><span class="detail-label">Cast:</span> <span id="modal-cast"></span></p>
-          <p id="modal-detail-plot"><span id="modal-plot"></span></p>
-          <div id="modal-episodes" class="modal-episodes hidden"></div>
+          <div id="modal-loading" class="modal-loading">
+            <span class="spinner"></span>
+            <span>Loading details&hellip;</span>
+          </div>
+          <div id="modal-details" class="modal-details hidden">
+            <p id="modal-detail-director"><span class="detail-label">Directed By:</span> <span id="modal-director"></span></p>
+            <p id="modal-detail-release"><span class="detail-label">Release Date:</span> <span id="modal-release"></span></p>
+            <p id="modal-detail-duration"><span class="detail-label">Duration:</span> <span id="modal-duration"></span></p>
+            <p id="modal-detail-genre"><span class="detail-label">Genre:</span> <span id="modal-genre"></span></p>
+            <p id="modal-detail-cast"><span class="detail-label">Cast:</span> <span id="modal-cast"></span></p>
+            <p id="modal-detail-plot"><span id="modal-plot"></span></p>
+            <div id="modal-episodes" class="modal-episodes hidden"></div>
+          </div>
         </div>
       </div>
       <div class="modal-footer">
-        <button id="modal-play-btn" class="play-btn">&#9658; Play</button>
+        <button id="modal-play-btn" class="play-btn hidden">&#9658; Play</button>
+        <button id="modal-vlc-btn" class="vlc-btn hidden">Stream in VLC</button>
       </div>
       <div id="modal-player-wrap" class="modal-player-wrap hidden">
         <video id="modal-player" controls autoplay></video>

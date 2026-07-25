@@ -1,5 +1,7 @@
 const express = require('express');
 const path = require('path');
+const fs = require('fs');
+const { spawn } = require('child_process');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -164,6 +166,41 @@ app.get('/api/stream', async (req, res) => {
   } catch (err) {
     res.status(502).json({ error: err.message || 'Failed to stream movie' });
   }
+});
+
+function findVlcPath() {
+  const candidates = [
+    process.env.VLC_PATH,
+    'C:\\Program Files\\VideoLAN\\VLC\\vlc.exe',
+    'C:\\Program Files (x86)\\VideoLAN\\VLC\\vlc.exe',
+  ].filter(Boolean);
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return 'vlc';
+}
+
+app.post('/api/open-vlc', (req, res) => {
+  const { url } = req.body || {};
+  if (!url || !/^https?:\/\//i.test(url)) {
+    return res.status(400).json({ error: 'Invalid stream URL' });
+  }
+  const vlcPath = findVlcPath();
+  const child = spawn(vlcPath, [url], { detached: true, stdio: 'ignore' });
+  let responded = false;
+
+  child.once('error', () => {
+    if (responded) return;
+    responded = true;
+    res.status(404).json({ error: 'Could not launch VLC - is it installed?' });
+  });
+
+  child.once('spawn', () => {
+    if (responded) return;
+    responded = true;
+    child.unref();
+    res.json({ ok: true });
+  });
 });
 
 app.listen(PORT, () => {

@@ -7,6 +7,21 @@
     categories: [],
     activeCategoryId: 'all',
     streams: [],
+    filteredItems: [],
+    itemsById: new Map(),
+  };
+
+  const GRID_GAP = 20;
+  const MIN_CARD_WIDTH = 165;
+  const CARD_INFO_HEIGHT = 58;
+  const RENDER_BUFFER_ROWS = 3;
+
+  const grid = {
+    columns: 1,
+    rowHeight: 300,
+    totalRows: 0,
+    renderedStart: -1,
+    renderedEnd: -1,
   };
 
   const el = (id) => document.getElementById(id);
@@ -164,69 +179,124 @@
   });
 
   async function loadStreams(categoryId) {
-    const gridEl = el('results-grid');
     const statusEl = el('results-status');
-    gridEl.innerHTML = '';
+    el('results-grid').innerHTML = '';
     statusEl.textContent = 'Loading...';
     el('results-search').value = '';
+    el('results-pane').scrollTop = 0;
 
     try {
       const params = new URLSearchParams({ ...state.creds, type: state.type, category_id: categoryId });
       const res = await fetch(`/api/streams?${params}`);
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to load results');
+
+      const idKey = state.type === 'series' ? 'series_id' : 'stream_id';
+      const itemsById = new Map();
+      for (const item of data) {
+        item._searchName = (item.name || '').toLowerCase();
+        itemsById.set(String(item[idKey]), item);
+      }
+      state.itemsById = itemsById;
       state.streams = data;
-      renderResults(data);
+      state.filteredItems = data;
+
+      computeGridMetrics();
+      renderVirtualGrid(true);
     } catch (err) {
       statusEl.textContent = `Error: ${err.message}`;
     }
   }
 
-  let searchDebounceTimer = null;
   el('results-search').addEventListener('input', (e) => {
-    const q = e.target.value;
-    clearTimeout(searchDebounceTimer);
-    searchDebounceTimer = setTimeout(() => filterResultsView(q), 80);
+    const q = e.target.value.trim().toLowerCase();
+    state.filteredItems = q ? state.streams.filter((item) => item._searchName.includes(q)) : state.streams;
+    el('results-pane').scrollTop = 0;
+    renderVirtualGrid(true);
   });
 
-  function filterResultsView(query) {
-    const q = query.trim().toLowerCase();
-    const cards = el('results-grid').querySelectorAll('.result-card');
-    let visibleCount = 0;
-    cards.forEach((card) => {
-      const match = !q || card.dataset.search.includes(q);
-      card.classList.toggle('hidden', !match);
-      if (match) visibleCount += 1;
-    });
-    el('results-status').textContent = `${visibleCount} item${visibleCount === 1 ? '' : 's'}`;
+  function computeGridMetrics() {
+    const containerWidth = el('results-grid').clientWidth || 1;
+    const columns = Math.max(1, Math.floor((containerWidth + GRID_GAP) / (MIN_CARD_WIDTH + GRID_GAP)));
+    const cardWidth = (containerWidth - (columns - 1) * GRID_GAP) / columns;
+    const thumbHeight = cardWidth * 1.5; // matches the 2:3 poster aspect ratio
+    grid.columns = columns;
+    grid.rowHeight = thumbHeight + CARD_INFO_HEIGHT + GRID_GAP;
   }
 
-  function renderResults(items) {
+  function renderVirtualGrid(force = false) {
+    const items = state.filteredItems;
     const gridEl = el('results-grid');
-    const statusEl = el('results-status');
-    statusEl.textContent = `${items.length} item${items.length === 1 ? '' : 's'}`;
+    const paneEl = el('results-pane');
+
+    el('results-status').textContent = `${items.length} item${items.length === 1 ? '' : 's'}`;
+
+    grid.totalRows = Math.ceil(items.length / grid.columns) || 0;
 
     if (!items.length) {
+      grid.renderedStart = -1;
+      grid.renderedEnd = -1;
       gridEl.innerHTML = '';
       return;
     }
 
-    gridEl.innerHTML = items.map((item) => buildCard(item)).join('');
+    const scrollTop = paneEl.scrollTop;
+    const viewportHeight = paneEl.clientHeight;
 
-    gridEl.querySelectorAll('.result-card').forEach((card) => {
-      card.addEventListener('click', () => {
-        const idKey = state.type === 'series' ? 'series_id' : 'stream_id';
-        const itemId = card.dataset.itemId;
-        const item = items.find((i) => String(i[idKey]) === itemId);
-        if (!item) return;
-        if (state.type === 'vod') openMovieModal(item);
-        else if (state.type === 'series') openSeriesModal(item);
-        else if (state.type === 'live') openLiveModal(item);
-      });
-    });
+    let startRow = Math.floor(scrollTop / grid.rowHeight) - RENDER_BUFFER_ROWS;
+    let endRow = Math.ceil((scrollTop + viewportHeight) / grid.rowHeight) + RENDER_BUFFER_ROWS;
+    startRow = Math.max(0, startRow);
+    endRow = Math.min(grid.totalRows - 1, endRow);
+
+    const startIndex = startRow * grid.columns;
+    const endIndex = Math.min(items.length, (endRow + 1) * grid.columns);
+
+    if (!force && startIndex === grid.renderedStart && endIndex === grid.renderedEnd) {
+      return;
+    }
+    grid.renderedStart = startIndex;
+    grid.renderedEnd = endIndex;
+
+    const topSpacerHeight = startRow * grid.rowHeight;
+    const bottomSpacerHeight = Math.max(0, (grid.totalRows - endRow - 1) * grid.rowHeight);
+
+    const cardsHtml = items
+      .slice(startIndex, endIndex)
+      .map((item, i) => buildCard(item, force, i))
+      .join('');
+
+    gridEl.innerHTML =
+      `<div class="grid-spacer" style="height:${topSpacerHeight}px"></div>` +
+      cardsHtml +
+      `<div class="grid-spacer" style="height:${bottomSpacerHeight}px"></div>`;
   }
 
-  function buildCard(item) {
+  let scrollRafPending = false;
+  el('results-pane').addEventListener('scroll', () => {
+    if (scrollRafPending) return;
+    scrollRafPending = true;
+    requestAnimationFrame(() => {
+      scrollRafPending = false;
+      renderVirtualGrid();
+    });
+  });
+
+  window.addEventListener('resize', () => {
+    computeGridMetrics();
+    renderVirtualGrid(true);
+  });
+
+  el('results-grid').addEventListener('click', (e) => {
+    const card = e.target.closest('.result-card');
+    if (!card) return;
+    const item = state.itemsById.get(card.dataset.itemId);
+    if (!item) return;
+    if (state.type === 'vod') openMovieModal(item);
+    else if (state.type === 'series') openSeriesModal(item);
+    else if (state.type === 'live') openLiveModal(item);
+  });
+
+  function buildCard(item, animate, index) {
     const type = state.type;
     const name = item.name || 'Untitled';
     const thumb = type === 'series' ? item.cover : item.stream_icon;
@@ -247,14 +317,15 @@
     }
 
     const thumbHtml = thumb
-      ? `<img src="${escapeAttr(thumb)}" alt="" loading="lazy" onload="this.classList.add('loaded')" onerror="this.parentElement.innerHTML='<span class=\\'placeholder\\'>🎬</span>'" />`
+      ? `<img src="${escapeAttr(thumb)}" alt="" loading="lazy" onload="this.classList.add('loaded')" onerror="this.parentElement.innerHTML='<span class=\\'placeholder\\'>🎬</span>'" /><span class="play-glyph">&#9658;</span>`
       : `<span class="placeholder">🎬</span>`;
 
     const itemId = type === 'series' ? item.series_id : item.stream_id;
-    const searchAttr = escapeAttr(name.toLowerCase());
+    const cardClass = animate ? 'result-card card-enter' : 'result-card';
+    const styleAttr = animate ? ` style="--enter-delay:${Math.min(index, 24) * 18}ms"` : '';
 
     return `
-      <div class="result-card" data-item-id="${escapeAttr(itemId)}" data-search="${searchAttr}">
+      <div class="${cardClass}"${styleAttr} data-item-id="${escapeAttr(itemId)}">
         <div class="result-thumb">${thumbHtml}</div>
         <div class="result-info">
           <p class="result-name" title="${escapeAttr(name)}">${escapeHtml(name)}</p>
@@ -303,10 +374,20 @@
     el('modal-plot').textContent = '';
     el('modal-episodes').classList.add('hidden');
     el('modal-episodes').innerHTML = '';
-    el('modal-play-btn').classList.remove('hidden');
+    el('modal-play-btn').classList.add('hidden');
+    el('modal-vlc-btn').classList.add('hidden');
+    el('modal-details').classList.add('hidden');
+    el('modal-loading').classList.remove('hidden');
     DETAIL_FIELD_IDS.forEach((id) => el(id).classList.remove('hidden'));
     stopPlayback();
     state.currentStream = null;
+  }
+
+  function showModalReady({ showPlay = true, showVlc = true } = {}) {
+    el('modal-loading').classList.add('hidden');
+    el('modal-details').classList.remove('hidden');
+    if (showPlay) el('modal-play-btn').classList.remove('hidden');
+    if (showVlc) el('modal-vlc-btn').classList.remove('hidden');
   }
 
   async function openMovieModal(movie) {
@@ -350,6 +431,8 @@
         streamId: movie.stream_id,
         ext: movie.container_extension || 'mp4',
       };
+    } finally {
+      showModalReady();
     }
   }
 
@@ -365,6 +448,7 @@
       streamId: channel.stream_id,
       ext: 'm3u8',
     };
+    showModalReady();
   }
 
   async function openSeriesModal(series) {
@@ -376,11 +460,10 @@
     el('modal-duration').textContent = 'N/A';
     el('modal-genre').textContent = 'N/A';
     el('modal-cast').textContent = 'N/A';
-    el('modal-play-btn').classList.add('hidden');
     el('modal-detail-duration').classList.add('hidden');
     const episodesEl = el('modal-episodes');
     episodesEl.classList.remove('hidden');
-    episodesEl.innerHTML = 'Loading episodes...';
+    episodesEl.innerHTML = '';
 
     try {
       const params = new URLSearchParams({ ...state.creds, series_id: series.series_id });
@@ -403,6 +486,8 @@
     } catch (err) {
       el('modal-error').textContent = err.message;
       episodesEl.innerHTML = '';
+    } finally {
+      showModalReady({ showPlay: false, showVlc: false });
     }
   }
 
@@ -438,6 +523,7 @@
           streamId: li.dataset.streamId,
           ext: li.dataset.ext,
         };
+        el('modal-vlc-btn').classList.remove('hidden');
         playCurrentStream();
       });
     });
@@ -478,6 +564,54 @@
 
   el('modal-play-btn').addEventListener('click', playCurrentStream);
 
+  const STREAM_PATHS = { live: 'live', vod: 'movie', series: 'series' };
+
+  function buildDirectStreamUrl(info) {
+    let base = state.creds.url.trim();
+    if (!/^https?:\/\//i.test(base)) base = 'http://' + base;
+    base = base.replace(/\/+$/, '');
+    const path = STREAM_PATHS[info.type] || 'movie';
+    const suffix = info.ext ? `.${info.ext}` : '';
+    return `${base}/${path}/${encodeURIComponent(state.creds.username)}/${encodeURIComponent(state.creds.password)}/${encodeURIComponent(info.streamId)}${suffix}`;
+  }
+
+  function downloadM3u(url, name) {
+    const content = `#EXTM3U\n#EXTINF:-1,${name}\n${url}\n`;
+    const blob = new Blob([content], { type: 'audio/x-mpegurl' });
+    const blobUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = `${(name || 'stream').replace(/[^\w\-]+/g, '_')}.m3u`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 4000);
+  }
+
+  el('modal-vlc-btn').addEventListener('click', async () => {
+    const info = state.currentStream;
+    if (!info) return;
+    const url = buildDirectStreamUrl(info);
+    const name = el('modal-name').textContent || 'stream';
+    const btn = el('modal-vlc-btn');
+    const originalLabel = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Opening VLC...';
+    try {
+      const res = await fetch('/api/open-vlc', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url }),
+      });
+      if (!res.ok) throw new Error('VLC not found on this machine');
+    } catch {
+      downloadM3u(url, name);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = originalLabel;
+    }
+  });
+
   function escapeHtml(str) {
     return String(str).replace(/[&<>"']/g, (c) => ({
       '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -487,6 +621,36 @@
   function escapeAttr(str) {
     return escapeHtml(str);
   }
+
+  const RIPPLE_SELECTOR =
+    '.tile, .result-card, .play-btn, .vlc-btn, #login-btn, .link-btn, .modal-close, #category-list li, .episode-item';
+
+  document.addEventListener('pointerdown', (e) => {
+    const target = e.target.closest(RIPPLE_SELECTOR);
+    if (!target) return;
+    const rect = target.getBoundingClientRect();
+    const size = Math.max(rect.width, rect.height) * 1.8;
+    const ripple = document.createElement('span');
+    ripple.className = 'ripple';
+    ripple.style.width = `${size}px`;
+    ripple.style.height = `${size}px`;
+    ripple.style.left = `${e.clientX - rect.left - size / 2}px`;
+    ripple.style.top = `${e.clientY - rect.top - size / 2}px`;
+    const computedPosition = getComputedStyle(target).position;
+    if (computedPosition === 'static') target.style.position = 'relative';
+    target.appendChild(ripple);
+    ripple.addEventListener('animationend', () => ripple.remove(), { once: true });
+  });
+
+  const SPOTLIGHT_SELECTOR = '.tile, .result-card';
+
+  document.addEventListener('pointermove', (e) => {
+    const target = e.target.closest(SPOTLIGHT_SELECTOR);
+    if (!target) return;
+    const rect = target.getBoundingClientRect();
+    target.style.setProperty('--spot-x', `${e.clientX - rect.left}px`);
+    target.style.setProperty('--spot-y', `${e.clientY - rect.top}px`);
+  });
 
   function init() {
     initLoginForm();
